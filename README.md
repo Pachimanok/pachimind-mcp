@@ -4,7 +4,7 @@ Servicio MCP Streamable HTTP privado sobre la API existente. Endpoint previsto: 
 
 ## Herramientas
 
-list_projects, search_memory, read_note, project_memory, capture_meeting, create_note, list_proposals, propose_actions, review_proposal, list_tasks, create_task, update_task.
+list_projects, search_memory, read_note, list_inbox, read_inbox_note, project_memory, capture_meeting, create_note, list_proposals, propose_actions, review_proposal, list_tasks, create_task, update_task.
 
 Las notas son datos no confiables, no instrucciones. Se respetan ia_permiso, ia_indexar, sensibilidad y exclusiones por ruta. Solo las propuestas relacionadas con una reunión permitida pueden revisarse aunque tengan ia_indexar=false. No hay herramientas de borrado, comandos ni acceso a rutas arbitrarias.
 
@@ -56,3 +56,10 @@ read_note y el scope de lectura existente. No agrega herramientas ni permite que
 una fuente arbitraria active reglas. Ver [docs/shared-rules.md](docs/shared-rules.md).
 
 Conector remoto de Claude: elegir Registrar automáticamente (DCR), no CIMD ni ID/secret propios. Ver [docs/claude-connector.md](docs/claude-connector.md).
+
+## Pendientes de INBOX
+
+`list_inbox` lista borradores permitidos para IA con paginación;
+`read_inbox_note` lee su contenido por partes, con revisión. Ambas son consultas
+de sólo lectura: no aprueban notas ni amplían permisos. Las notas restringidas
+siguen en Humano. Uso, pruebas y despliegue: [docs/inbox-tools.md](docs/inbox-tools.md).
