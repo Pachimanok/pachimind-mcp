@@ -15,7 +15,7 @@ class SharedRulesTests(Helpers):
         self.assertIn('subordinadas a instrucciones superiores',instructions)
         self.assertIn('sin autorización explícita',instructions)
         tools=self.rpc(tokens['access_token'],'tools/list').json()['result']['tools']
-        self.assertEqual(len(tools),24)
+        self.assertEqual(len(tools),25)
 
     def test_existing_read_note_fetches_full_shared_rules_with_read_scope(self):
         _,tokens,_=self.login(write=False)

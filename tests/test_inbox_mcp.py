@@ -100,3 +100,75 @@ class InboxAPIIntegrationTests(Helpers):
             result=self.call(self.token,'read_inbox_note',{'note_id':note_id});self.assertTrue(result['isError']);self.assertNotIn('DO NOT LEAK',json.dumps(result))
         after=httpx.get(self.address+'/health/preview',trust_env=False).json()
         self.assertEqual(after['source_hash'],self.marker['source_hash'])
+
+class InboxClassificationToolTests(Helpers):
+    def args(self):
+        return {'note_id':'draft-1','revision':'a'*64,'request_id':'a2d44120-c5ef-4484-acb2-551cb0ae7a1f',
+                'classification':{'title':'Una nota','tipo':'recurso','area':'Laboral','tags':['demo']}}
+    def test_proposal_is_discoverable_write_scoped_but_does_not_edit_original(self):
+        token=self.login()[1]['access_token'];args=self.args()
+        item=next(t for t in self.rpc(token,'tools/list').json()['result']['tools'] if t['name']=='propose_inbox_classification')
+        self.assertFalse(item['annotations']['readOnlyHint']);self.assertFalse(item['annotations']['destructiveHint'])
+        self.assertEqual(item['securitySchemes'],[{'type':'oauth2','scopes':['pachimind:read','pachimind:write']}])
+        self.assertIn('ia_editar=false',item['description'])
+        with patch.object(server,'api',new_callable=AsyncMock,return_value={'proposal':{'state':'pending'}}) as api:
+            result=self.data(self.call(token,'propose_inbox_classification',args))
+            self.assertEqual(result['proposal']['state'],'pending')
+            body=api.call_args.args[2];self.assertEqual(body['revision'],args['revision'])
+            self.assertEqual(body['request_id'],args['request_id']);self.assertIsNone(body['classification']['content'])
+            self.assertEqual(api.call_args.args[:2],('/inbox/draft-1/classification','POST'))
+            self.assertNotIn('ia_editar',body);self.assertEqual(api.await_count,1)
+    def test_readonly_challenges_and_invalid_input_never_reaches_api(self):
+        read=self.login(write=False,scopes=['pachimind:read'])[1]['access_token']
+        with patch.object(server,'api',new_callable=AsyncMock) as api:
+            self.challenge(self.rpc(read,'tools/call',{'name':'propose_inbox_classification','arguments':self.args()}))
+            api.assert_not_called()
+        token=self.login()[1]['access_token']
+        with patch.object(server,'api',new_callable=AsyncMock) as api:
+            for changes in [{'request_id':'bad'},{'revision':'bad'},
+                            {'classification':{**self.args()['classification'],'tipo':'accion'}}]:
+                self.assertTrue(self.call(token,'propose_inbox_classification',{**self.args(),**changes})['isError'])
+            api.assert_not_called()
+
+@unittest.skipUnless(os.environ.get('PACHIMIND_CLASSIFICATION_TEST_API_URL'),'Use a synthetic classification API for integration')
+class InboxClassificationIntegrationTests(Helpers):
+    def test_real_api_oauth_proposal_owner_approval_and_protected_original(self):
+        from uuid import uuid4
+        address=os.environ['PACHIMIND_CLASSIFICATION_TEST_API_URL']
+        self.assertIn(urlparse(address).hostname,{'localhost','127.0.0.1'})
+        marker=httpx.get(address+'/health/inbox-access-preview',trust_env=False).json()
+        self.assertTrue(marker.get('synthetic'));note_id=marker['ids']['immutable']
+        owner=httpx.Client(base_url=address,headers={'X-API-Key':'test-personal'},trust_env=False)
+        state=owner.get('/human/inbox-access/'+note_id).json()
+        if not state['available_to_ai']:
+            response=owner.post('/human/inbox-access/'+note_id,json={'request_id':str(uuid4()),'revision':state['revision'],
+                'action':'enable','confirmed':True,'authorized_fields':list(state['actions']['enable']['changes'])})
+            self.assertEqual(response.status_code,200,response.text)
+        original_api=server.API;server.API=address
+        try:
+            readonly=self.login(write=False,scopes=['pachimind:read'])[1]['access_token']
+            source=self.data(self.call(readonly,'read_inbox_note',{'note_id':note_id}))
+            self.assertFalse(source['metadata']['ia_editar']);self.assertTrue(source['metadata']['fuente_inmutable'])
+            args={'note_id':note_id,'revision':source['revision'],'request_id':str(uuid4()),
+                  'classification':{'title':'Recurso sintético','tipo':'recurso','area':'Personal','content':'Síntesis sintética separada.'}}
+            self.challenge(self.rpc(readonly,'tools/call',{'name':'propose_inbox_classification','arguments':args}))
+            self.assertIsNone(owner.get('/inbox/'+note_id+'/classification').json()['proposal'])
+            token=self.login()[1]['access_token']
+            proposal=self.data(self.call(token,'propose_inbox_classification',args))
+            self.assertEqual(proposal['proposal']['state'],'pending')
+            self.assertEqual(owner.get('/notes/'+note_id).json()['metadata']['estado'],'borrador')
+            self.assertEqual(self.data(self.call(token,'propose_inbox_classification',args)),proposal)
+            decision={'request_id':str(uuid4()),'revision':proposal['revision'],'decision':'approve','confirmed':True}
+            response=owner.post('/human/inbox-classification/'+note_id+'/decision',headers={'X-PachiMind-Actor':'assistant'},json=decision)
+            self.assertEqual(response.status_code,403)
+            response=owner.post('/human/inbox-classification/'+note_id+'/decision',json=decision)
+            self.assertEqual(response.status_code,200,response.text);derived=response.json()['derived_id']
+            self.assertEqual(self.data(self.call(readonly,'read_note',{'note_id':derived}))['content'],'Síntesis sintética separada.')
+            self.assertEqual(owner.get('/notes/'+note_id).json()['metadata']['estado'],'archivado')
+            self.assertEqual(owner.get('/health/inbox-access-preview').json()['hashes'],marker['hashes'])
+            state=owner.get('/human/inbox-access/'+note_id).json()
+            response=owner.post('/human/inbox-access/'+note_id,json={'request_id':str(uuid4()),'revision':state['revision'],
+                'action':'revoke','confirmed':True,'authorized_fields':list(state['actions']['revoke']['changes'])})
+            self.assertEqual(response.status_code,200,response.text)
+            self.assertTrue(self.call(readonly,'read_note',{'note_id':derived})['isError'])
+        finally:server.API=original_api;owner.close()

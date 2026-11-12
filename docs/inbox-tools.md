@@ -51,3 +51,24 @@ Instalar únicamente server.py con checksum y respaldo previos, conservando
 Reiniciar sólo pachimind-mcp. Comprobar salud/capacidades, discovery OAuth y rechazo
 anónimo. Rollback restaura únicamente el server.py respaldado y reinicia MCP.
 Nunca restaurar/borrar OAuth, el vault ni decisiones documentales para este cambio.
+
+## Preparar una clasificación sin editar el original
+
+`propose_inbox_classification(note_id, revision, classification, request_id)` guarda
+una propuesta separada, pendiente de revisión humana en el Inbox web. Requiere
+OAuth read+write y que la API permita acceder a la fuente completa. Leer primero
+la nota entera con read_inbox_note. ia_editar=false protege el original y no impide
+esta propuesta; nunca habilitar edición ni eludir sensibilidad o segmentos reservados.
+
+classification contiene title, tipo (nota/recurso/idea/registro), area, tags y comment;
+content es opcional: omitirlo conserva el cuerpo completo. Si se proporciona una
+síntesis, queda separada y vinculada al original al confirmar el propietario. No
+inventar asociaciones ni datos. Guardar propuestas no archiva fuentes ni crea
+TODOs o decisiones. La API exige la revisión actual y request_id idempotente.
+El propietario confirma o declina en «Revisar clasificación MCP» del Inbox.
+La confirmación no está expuesta como herramienta del MCP.
+
+Actualizar el catálogo del conector para ver el nuevo nombre. La URL opcional
+/mcp?access=write permite solicitar ambos scopes durante una conexión nueva;
+requiere consentimiento explícito de escritura. Las conexiones de lectura siguen
+pudiendo listar y leer. No se amplían registros ni tokens existentes.
