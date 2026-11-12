@@ -64,7 +64,10 @@ Conector remoto de Claude: elegir Registrar automáticamente (DCR), no CIMD ni I
 de sólo lectura: no aprueban notas ni amplían permisos. Las notas restringidas
 siguen en Humano. Uso, pruebas y despliegue: [docs/inbox-tools.md](docs/inbox-tools.md).
 
-Para solicitar escritura desde una conexión nueva de Claude, se admite la opción
-explícita `X-PachiMind-Request-Write: true` en sus encabezados. Sólo orienta la
-solicitud OAuth; no concede acceso y conserva el consentimiento obligatorio.
-Ver [docs/claude-connector.md](docs/claude-connector.md).
+Para solicitar escritura desde una conexión nueva de Claude, usar
+`https://pachimind.rail.ar/mcp?access=write`, registro automático (DCR) y ningún
+encabezado adicional. Esa preferencia sólo orienta la solicitud OAuth: conserva
+la contraseña y el consentimiento explícito de escritura. La URL habitual
+`/mcp` conserva el acceso inicial de lectura. La interfaz de Claude bloquea el
+header personalizado recomendado anteriormente. Ver pruebas y límites de
+compatibilidad en [docs/claude-connector.md](docs/claude-connector.md).

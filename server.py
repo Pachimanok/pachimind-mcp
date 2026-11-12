@@ -3,7 +3,7 @@ import os,json,secrets,html,hashlib,re,time
 from datetime import date
 from typing import Annotated,Literal
 from uuid import UUID,uuid5,NAMESPACE_URL
-from urllib.parse import quote,urlparse
+from urllib.parse import quote,urlparse,parse_qs
 import httpx
 from pydantic import AnyHttpUrl,BaseModel,Field
 from starlette.requests import Request
@@ -55,13 +55,17 @@ class ScopedFastMCP(FastMCP):
             )
 
 class ReadScopeGuidance:
-    """Read by default; an explicit connector hint may request optional write consent."""
+    """Read by default; explicit connection options may request optional write consent."""
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        wants_write=any(name.lower()==b'x-pachimind-request-write' and value.strip().lower()==b'true'
-                        for name,value in scope.get('headers',[]))
+        # Public connection preference, never a credential or a grant. The
+        # protected resource stays /mcp; OAuth discovery supplies its canonical URI.
+        query=parse_qs(scope.get('query_string',b'').decode('ascii',errors='replace'))
+        wants_write=query.get('access')==['write'] or any(
+            name.lower()==b'x-pachimind-request-write' and value.strip().lower()==b'true'
+            for name,value in scope.get('headers',[]))
         requested=SCOPES if wants_write else READ_SCOPES
         async def send_with_scope(message):
             if message['type'] == 'http.response.start' and message['status'] in (401, 403):

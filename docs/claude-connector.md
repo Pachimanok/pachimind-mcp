@@ -39,33 +39,46 @@ con read_note, limit=20000. No afirmar conexión real de Claude antes de esa pru
 
 ## Pedir escritura explícitamente desde Claude
 
-Algunos clientes de Claude siguen el scope del desafío inicial y registran DCR
-con sólo pachimind:read. En ese caso el cliente registrado no admite ampliar a
-write: reconectarlo sin cambiar la solicitud conserva lectura.
+Claude rechaza el encabezado personalizado `X-PachiMind-Request-Write` antes de
+conectar. Quitar ese encabezado; no usar encabezados aprobados con otro propósito
+para transportar esta opción. La receta anterior con ese header no es compatible
+con la interfaz de Claude observada el 12/11/2026.
 
-Para pedir ambos scopes desde una conexión nueva, configurar:
+Para solicitar escritura sin encabezados personalizados, crear una conexión nueva:
 
 - Nombre sugerido: PachiMind escritura.
-- URL: https://pachimind.rail.ar/mcp.
+- URL: `https://pachimind.rail.ar/mcp?access=write`.
 - Cliente OAuth: Registrar automáticamente (DCR).
-- Encabezado adicional público: `X-PachiMind-Request-Write: true`.
-- Sin ID/secret propios ni API keys en los encabezados.
+- Sin ID/secret propios ni encabezados adicionales.
+- Completar OAuth y marcar explícitamente «Permitir guardar notas y reuniones…»
+  sólo si se desea escritura; dejarla sin marcar conserva lectura.
 
-El header sólo hace que el desafío inicial anuncie
-`scope="pachimind:read pachimind:write"`. No autentica ni concede escritura. El
-cliente debe usar esos scopes al registrarse/iniciar OAuth; el formulario sólo
-muestra la casilla de escritura cuando la solicitud la incluye. La contraseña y
-la casilla explícita siguen siendo necesarias. Sin header (o con valor distinto
-de true), el desafío sigue pidiendo sólo lectura. Omitir scope en /authorize sigue
-siendo lectura. Un token read no puede escribir aunque lleve ese encabezado.
+`access=write` es una preferencia pública de conexión que cambia únicamente el
+scope del desafío inicial HTTP 401 a `pachimind:read pachimind:write`. El cliente
+selecciona esos scopes mediante el mecanismo estándar de MCP. No es una clave ni
+una concesión. La metadata mantiene el recurso canónico `https://pachimind.rail.ar/mcp`:
+la preferencia no se agrega al recurso de OAuth, códigos ni tokens.
 
-No se cambian capacidades de clientes existentes ni se amplían tokens con refresh.
-No borrar otras conexiones ni SQLite para solucionar este caso. Las notas siguen
-con sus permisos habituales y el acceso MCP de Inbox sigue siendo independiente.
+La URL habitual `/mcp` sigue anunciando sólo lectura en el desafío inicial. La
+metadata sigue ofreciendo ambos scopes. Omitir scope en /authorize sigue pidiendo
+lectura. Un token read no puede escribir aunque se use la URL con `access=write`;
+el refresh no permite ampliar scopes. La contraseña, PKCE S256, CSRF, validación
+de recurso y restricciones por nota se conservan.
 
-Resultado esperado en la interfaz de Claude: aparece la casilla «Permitir guardar
-notas y reuniones…». Si Claude no envía el header antes de autenticar o no sigue
-el scope anunciado, el formulario seguirá en lectura; no afirmar compatibilidad
-real del cliente sin comprobar esa pantalla y su autorización. Las pruebas cubren
-el desafío HTTP y el flujo OAuth real del servidor con callback de Claude, no la
-interfaz alojada de Claude.
+Es necesaria una conexión nueva porque las registradas anteriormente por Claude
+con sólo lectura no admiten solicitar write. No borrar otras conexiones ni SQLite,
+ni modificar sus registros para ampliar permisos.
+
+Verificación automatizada: cliente OAuth real del SDK MCP instalado, sin header
+personalizado, recorre el desafío, descubrimiento, DCR, PKCE y canje con el callback
+exacto de Claude. Comprueba recurso canónico, solicitud read+write, casilla sin
+marcar, rechazo/aceptación de escritura y bloqueo de escrituras antes de llamar a
+la API. También verifica la conexión habitual de lectura. Todo usa datos ficticios.
+
+Pendiente de confirmación en Claude: que conserve la query de la URL al conectar,
+que muestre la casilla OAuth y que finalice la conexión. Las pruebas del SDK no
+prueban la interfaz alojada de Claude. Si continúa apareciendo sólo lectura,
+contrastar los scopes de la solicitud entrante; no prometer compatibilidad del
+cliente ni ampliar permisos automáticamente.
+
+Referencia: [MCP Authorization — Scope Selection Strategy](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization#scope-selection-strategy).
