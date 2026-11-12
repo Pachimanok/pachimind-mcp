@@ -36,3 +36,36 @@ el callback; no revocar indiscriminadamente conexiones existentes.
 La prueba automatizada valida el servidor y callback. El usuario debe confirmar la
 conexión desde Claude: completar OAuth y luego pedir leer la nota de reglas vigentes
 con read_note, limit=20000. No afirmar conexión real de Claude antes de esa prueba.
+
+## Pedir escritura explícitamente desde Claude
+
+Algunos clientes de Claude siguen el scope del desafío inicial y registran DCR
+con sólo pachimind:read. En ese caso el cliente registrado no admite ampliar a
+write: reconectarlo sin cambiar la solicitud conserva lectura.
+
+Para pedir ambos scopes desde una conexión nueva, configurar:
+
+- Nombre sugerido: PachiMind escritura.
+- URL: https://pachimind.rail.ar/mcp.
+- Cliente OAuth: Registrar automáticamente (DCR).
+- Encabezado adicional público: `X-PachiMind-Request-Write: true`.
+- Sin ID/secret propios ni API keys en los encabezados.
+
+El header sólo hace que el desafío inicial anuncie
+`scope="pachimind:read pachimind:write"`. No autentica ni concede escritura. El
+cliente debe usar esos scopes al registrarse/iniciar OAuth; el formulario sólo
+muestra la casilla de escritura cuando la solicitud la incluye. La contraseña y
+la casilla explícita siguen siendo necesarias. Sin header (o con valor distinto
+de true), el desafío sigue pidiendo sólo lectura. Omitir scope en /authorize sigue
+siendo lectura. Un token read no puede escribir aunque lleve ese encabezado.
+
+No se cambian capacidades de clientes existentes ni se amplían tokens con refresh.
+No borrar otras conexiones ni SQLite para solucionar este caso. Las notas siguen
+con sus permisos habituales y el acceso MCP de Inbox sigue siendo independiente.
+
+Resultado esperado en la interfaz de Claude: aparece la casilla «Permitir guardar
+notas y reuniones…». Si Claude no envía el header antes de autenticar o no sigue
+el scope anunciado, el formulario seguirá en lectura; no afirmar compatibilidad
+real del cliente sin comprobar esa pantalla y su autorización. Las pruebas cubren
+el desafío HTTP y el flujo OAuth real del servidor con callback de Claude, no la
+interfaz alojada de Claude.

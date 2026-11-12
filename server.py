@@ -55,17 +55,20 @@ class ScopedFastMCP(FastMCP):
             )
 
 class ReadScopeGuidance:
-    """Keep initial transport challenges read-only even when discovery lists write."""
+    """Read by default; an explicit connector hint may request optional write consent."""
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
+        wants_write=any(name.lower()==b'x-pachimind-request-write' and value.strip().lower()==b'true'
+                        for name,value in scope.get('headers',[]))
+        requested=SCOPES if wants_write else READ_SCOPES
         async def send_with_scope(message):
             if message['type'] == 'http.response.start' and message['status'] in (401, 403):
                 headers = []
                 for name, value in message['headers']:
                     if name.lower() == b'www-authenticate' and b'scope=' not in value:
-                        value += (', scope="' + ' '.join(READ_SCOPES) + '"').encode('ascii')
+                        value += (', scope="' + ' '.join(requested) + '"').encode('ascii')
                     headers.append((name, value))
                 message = dict(message, headers=headers)
             await send(message)

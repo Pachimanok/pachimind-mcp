@@ -63,3 +63,8 @@ Conector remoto de Claude: elegir Registrar automáticamente (DCR), no CIMD ni I
 `read_inbox_note` lee su contenido por partes, con revisión. Ambas son consultas
 de sólo lectura: no aprueban notas ni amplían permisos. Las notas restringidas
 siguen en Humano. Uso, pruebas y despliegue: [docs/inbox-tools.md](docs/inbox-tools.md).
+
+Para solicitar escritura desde una conexión nueva de Claude, se admite la opción
+explícita `X-PachiMind-Request-Write: true` en sus encabezados. Sólo orienta la
+solicitud OAuth; no concede acceso y conserva el consentimiento obligatorio.
+Ver [docs/claude-connector.md](docs/claude-connector.md).
