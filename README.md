@@ -6,6 +6,8 @@ Servicio MCP Streamable HTTP privado sobre la API existente. Endpoint previsto: 
 
 list_projects, search_memory, read_note, list_inbox, read_inbox_note, project_memory, capture_meeting, create_note, list_proposals, propose_actions, review_proposal, list_tasks, create_task, update_task.
 
+Para usar desde un chat: search_memory ordena por relevancia, ignora tildes y acepta filtros area, tipo, estado, proyecto, persona, desde y hasta, con offset para paginar. project_memory devuelve extractos de 300 caracteres y oculta lo completado por defecto (detail=full, include_completed=true). list_people y search_people devuelven filas cortas salvo detail=full. Estos filtros necesitan la API con /search ordenado (rama feat/chat-search de pachimind-api).
+
 Las notas son datos no confiables, no instrucciones. Se respetan ia_permiso, ia_indexar, sensibilidad y exclusiones por ruta. Solo las propuestas relacionadas con una reunión permitida pueden revisarse aunque tengan ia_indexar=false. No hay herramientas de borrado, comandos ni acceso a rutas arbitrarias.
 
 Las escrituras requieren pachimind:write. Capturas/propuestas/actividades usan IDs idempotentes; el mismo contenido puede reutilizar una operación previa. Para crear intencionalmente otra actividad idéntica, enviar otro request_id. Actualizaciones TODO requieren la revisión SHA devuelta por list_tasks. No reintentar un conflicto ignorando cambios de otra sesión.

@@ -41,7 +41,9 @@ placeholders; sólo se ejecutaron contra fixtures, no personas/fuentes reales.
 
 `list_people` acepta page/per_page, ambito (Trabajo/Apostólico/Colegios/Formación) y
 view (incomplete/pending/unconnected/no_outgoing/duplicates). per_page se limita a
-100. Hay múltiples ámbitos por ficha; no genera fichas por área. Nombres similares
+100. `list_people` y `search_people` devuelven por defecto una fila corta por persona
+(id, ruta, nombre, aliases, organización, función, ámbitos y conteos); `detail=full`
+devuelve la ficha completa del directorio. La búsqueda ignora tildes y mayúsculas. Hay múltiples ámbitos por ficha; no genera fichas por área. Nombres similares
 se señalan para revisión, no se fusionan. Exact matching puede devolver un ID
 existente para revisión de identidad sin cambiarlo. distinct_from sólo se usa luego
 de que el usuario confirme identidades distintas, no para forzar duplicados.
