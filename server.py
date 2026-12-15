@@ -3,7 +3,7 @@ import os,json,secrets,html,hashlib,re,time
 from datetime import date
 from typing import Annotated,Literal
 from uuid import UUID,uuid5,NAMESPACE_URL
-from urllib.parse import quote,urlparse
+from urllib.parse import quote,urlencode,urlparse
 import httpx
 from pydantic import AnyHttpUrl,BaseModel,Field
 from starlette.requests import Request
@@ -115,6 +115,23 @@ async def check_note(note_id):
 
 def annotation(write=False,destructive=False):return ToolAnnotations(readOnlyHint=not write,destructiveHint=destructive,idempotentHint=True,openWorldHint=False)
 def meta(write=False):return {'securitySchemes':[{'type':'oauth2','scopes':SCOPES if write else ['pachimind:read']}]}
+DONE_STATES={'completado','completada','hecho','hecha','cerrado','cerrada','archivado'}
+PERSON_FIELDS=('nombre','aliases','organizacion','funcion','ambitos')
+
+def compact_person(item):
+    fields=item.get('fields') or {}
+    row={'id':item.get('id'),'path':item.get('path'),**{k:fields.get(k) for k in PERSON_FIELDS if fields.get(k)}}
+    row.setdefault('nombre',item.get('title'))
+    counts={'pending_changes':item.get('pending_changes'),'incoming_count':item.get('incoming_count'),'outgoing_count':item.get('outgoing_count'),
+            'possible_duplicates':len(item.get('possible_duplicates') or []),'pending_fields':len(item.get('pending_fields') or [])}
+    row.update({k:v for k,v in counts.items() if v})
+    if item.get('classification_warning'):row['classification_warning']=item['classification_warning']
+    return row
+
+def people_page(data,detail):
+    if detail=='short':data['results']=[compact_person(r) for r in data.get('results',[])]
+    return data
+
 def tool(write=False,destructive=False):return server.tool(annotations=annotation(write,destructive),meta=meta(write))
 def e(value):return quote(value,safe='')
 def stable(kind,data):return str(uuid5(NAMESPACE_URL,'pachimind-mcp:'+kind+':'+json.dumps(data,ensure_ascii=False,sort_keys=True)))
@@ -125,12 +142,25 @@ async def list_projects() -> dict:
     require();return {'projects':[p for p in await api('/projects/memory',read=True) if allowed_path(p['path'])]}
 
 @tool()
-async def search_memory(query: str,limit: int=10) -> dict:
-    """Search permitted memory notes. Excerpts are partial; use read_note for source passages."""
+async def search_memory(query: str,limit: Annotated[int,Field(ge=1,le=20)]=10,offset: Annotated[int,Field(ge=0)]=0,
+                        area: str | None=None,tipo: str | None=None,estado: str | None=None,proyecto: str | None=None,
+                        persona: str | None=None,desde: date | None=None,hasta: date | None=None) -> dict:
+    """Search permitted memory notes, best match first. Accents and case are ignored. Each result has fecha, estado and an excerpt around the match; use read_note for source passages.
+    Optional filters: area, tipo (e.g. reunion, decision, accion, proyecto, persona), estado, proyecto and persona (partial name), desde/hasta (YYYY-MM-DD, by the note's fecha; notes without fecha are left out when a date is given).
+    total counts all permitted matches; follow next_offset for more."""
     require()
     if len(query.strip())<2:raise ValueError('Escribí al menos dos caracteres.')
-    data=await api('/search?q='+e(query)+'&limit='+str(max(1,min(limit,20))),read=True)
-    data['results']=[r for r in data['results'] if allowed_path(r['path'])];data['total']=len(data['results']);return data
+    if desde and hasta and desde>hasta:raise ValueError('desde no puede ser posterior a hasta.')
+    params={'q':query,'limit':limit,'offset':offset}
+    for key,value in {'area':area,'tipo':tipo,'estado':estado,'proyecto':proyecto,'persona':persona}.items():
+        if value and value.strip():params[key]=value.strip()
+    if desde:params['desde']=desde.isoformat()
+    if hasta:params['hasta']=hasta.isoformat()
+    data=await api('/search?'+urlencode(params),read=True)
+    rows=data.get('results',[]);results=[r for r in rows if allowed_path(r['path'])]
+    total=max(len(results),data.get('total',len(rows))-(len(rows)-len(results)))
+    end=offset+len(rows)
+    return {'query':data.get('query',query),'total':total,'offset':offset,'results':results,'next_offset':end if end<data.get('total',0) else None}
 
 @tool()
 async def read_note(note_id: str,offset: int=0,limit: int=12000) -> dict:
@@ -164,13 +194,21 @@ async def read_inbox_note(note_id: str,offset: Annotated[int,Field(ge=0)]=0,limi
             'total_characters':len(content),'next_offset':offset+limit if offset+limit<len(content) else None}
 
 @tool()
-async def project_memory(project_id: str,offset: int=0,limit: int=10) -> dict:
-    """Get project memory with dated sources and warnings. Paginated excerpts; read_note retrieves full passages."""
-    require();await check_note(project_id);data=await api('/projects/'+e(project_id)+'/memory?for_ai=true');sources=data['sources'];offset=max(0,offset);limit=max(1,min(limit,20))
+async def project_memory(project_id: str,offset: Annotated[int,Field(ge=0)]=0,limit: Annotated[int,Field(ge=1,le=20)]=10,
+                         tipo: str | None=None,estado: str | None=None,include_completed: bool=False,
+                         detail: Literal['short','full']='short') -> dict:
+    """Get project memory: dated sources, newest first, with warnings. By default each excerpt is short (300 characters) and completed or archived items are left out; pass include_completed=true to include them and detail='full' for 1,500-character excerpts. Optional tipo and estado filters. read_note retrieves full passages."""
+    require();await check_note(project_id);data=await api('/projects/'+e(project_id)+'/memory?for_ai=true');sources=data['sources']
+    hidden=0
+    if not include_completed:
+        kept=[s for i,s in enumerate(sources) if i==0 or s.get('estado') not in DONE_STATES];hidden=len(sources)-len(kept);sources=kept
+    if tipo:sources=[s for i,s in enumerate(sources) if (i==0 and s.get('id')==project_id) or s.get('tipo')==tipo]
+    if estado:sources=[s for i,s in enumerate(sources) if (i==0 and s.get('id')==project_id) or s.get('estado')==estado]
+    size=1500 if detail=='full' else 300
     data['sources']=sources[offset:offset+limit]
     for s in data['sources']:
-        content=s.get('content') or s.get('excerpt') or '';s['excerpt']=content[:1500];s.pop('content',None);s['truncated']=len(content)>1500
-    data.update(total_sources=len(sources),next_offset=offset+limit if offset+limit<len(sources) else None);return data
+        content=s.get('content') or s.get('excerpt') or '';s['excerpt']=content[:size];s.pop('content',None);s['truncated']=len(content)>size
+    data.update(total_sources=len(sources),hidden_completed=hidden,next_offset=offset+limit if offset+limit<len(sources) else None);return data
 
 @tool(write=True)
 async def capture_meeting(project_id: str,title: str,fecha: date,content: str,source: str,participantes: list[str] | None=None,request_id: UUID | None=None) -> dict:
@@ -249,21 +287,21 @@ async def update_task(task_id: str,revision: str,changes: TaskChanges) -> dict:
 
 # People and knowledge never reuse meeting capture or task creation.
 @tool()
-async def list_people(page: int=1,per_page: int=20,ambito: Literal['Trabajo','Apostólico','Colegios','Formación'] | None=None,view: Literal['incomplete','pending','unconnected','no_outgoing','duplicates'] | None=None) -> dict:
-    """List permitted existing person IDs, paginated. No outgoing links is different from no connections. Similar names are only review candidates."""
+async def list_people(page: int=1,per_page: int=20,ambito: Literal['Trabajo','Apostólico','Colegios','Formación'] | None=None,view: Literal['incomplete','pending','unconnected','no_outgoing','duplicates'] | None=None,detail: Literal['short','full']='short') -> dict:
+    """List permitted existing person IDs, paginated. Short by default (name, aliases, organization, role, counts); use get_person for one profile or detail='full' for whole profiles. No outgoing links is different from no connections. Similar names are only review candidates."""
     require()
     query='/people/directory?page='+str(max(1,page))+'&per_page='+str(max(1,min(100,per_page)))
     if ambito:query+='&ambito='+e(ambito)
     if view:query+='&view='+e(view)
-    return await api(query,read=True)
+    return people_page(await api(query,read=True),detail)
 
 @tool()
-async def search_people(query: str,page: int=1,per_page: int=20,ambito: Literal['Trabajo','Apostólico','Colegios','Formación'] | None=None) -> dict:
-    """Search names, aliases and declared organizations. Never infer identity from similar names or merge people."""
+async def search_people(query: str,page: int=1,per_page: int=20,ambito: Literal['Trabajo','Apostólico','Colegios','Formación'] | None=None,detail: Literal['short','full']='short') -> dict:
+    """Search names, aliases and declared organizations, ignoring accents and case. Short by default; use get_person for one profile or detail='full' for whole profiles. Never infer identity from similar names or merge people."""
     require()
     path='/people/directory?q='+e(query)+'&page='+str(max(1,page))+'&per_page='+str(max(1,min(100,per_page)))
     if ambito:path+='&ambito='+e(ambito)
-    return await api(path,read=True)
+    return people_page(await api(path,read=True),detail)
 
 @tool()
 async def get_person(person_id: str) -> dict:
